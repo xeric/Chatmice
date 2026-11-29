@@ -30,6 +30,7 @@
 		0E7C2F2B3A4D4E5F9B8C7D6E /* MessageCellTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0E7C2F2A3A4D4E5F9B8C7D6E /* MessageCellTests.swift */; };
 		C4A700122026102600000012 /* CapabilityDetectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4A700132026102600000013 /* CapabilityDetectionTests.swift */; };
 		A61A6E012026110800000001 /* AgentImageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A61A6E022026110800000002 /* AgentImageTests.swift */; };
+		A611D1012026112900000001 /* ToolLoopTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A611D1022026112900000002 /* ToolLoopTests.swift */; };
 		A611A1012026111000000001 /* OpenAIImagesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A611A1022026111000000002 /* OpenAIImagesTests.swift */; };
 		A611A1032026111000000003 /* OpenAIImagesHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = A611A1042026111000000004 /* OpenAIImagesHandler.swift */; };
 		1001F81047D94F5484238553 /* APIServiceTemplateAddView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5774456B942348B88C536014 /* APIServiceTemplateAddView.swift */; };
@@ -215,6 +216,7 @@
 		F0A5E0022026102200000002 /* WebSearchSettingsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebSearchSettingsTests.swift; sourceTree = "<group>"; };
 		C4A700132026102600000013 /* CapabilityDetectionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CapabilityDetectionTests.swift; sourceTree = "<group>"; };
 		A61A6E022026110800000002 /* AgentImageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentImageTests.swift; sourceTree = "<group>"; };
+		A611D1022026112900000002 /* ToolLoopTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToolLoopTests.swift; sourceTree = "<group>"; };
 		A611A1022026111000000002 /* OpenAIImagesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenAIImagesTests.swift; sourceTree = "<group>"; };
 		A611A1042026111000000004 /* OpenAIImagesHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenAIImagesHandler.swift; sourceTree = "<group>"; };
 		25B74289407745C983DD1294 /* APIServiceTemplateAddViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APIServiceTemplateAddViewModel.swift; sourceTree = "<group>"; };
@@ -653,6 +655,7 @@
 				C4A700152026102700000015 /* MCPOAuthDiscoveryTests.swift */,
 				C4A700132026102600000013 /* CapabilityDetectionTests.swift */,
 				A61A6E022026110800000002 /* AgentImageTests.swift */,
+				A611D1022026112900000002 /* ToolLoopTests.swift */,
 				A611A1022026111000000002 /* OpenAIImagesTests.swift */,
 				C4A7000D202610130000000D /* WorkspaceReferenceInputTests.swift */,
 				0E7C2F293A4D4E5F9B8C7D6E /* UI */,
@@ -1000,6 +1003,7 @@
 				C4A700142026102700000014 /* MCPOAuthDiscoveryTests.swift in Sources */,
 				C4A700122026102600000012 /* CapabilityDetectionTests.swift in Sources */,
 				A61A6E012026110800000001 /* AgentImageTests.swift in Sources */,
+				A611D1012026112900000001 /* ToolLoopTests.swift in Sources */,
 				A611A1012026111000000001 /* OpenAIImagesTests.swift in Sources */,
 				C4A7000E202610130000000E /* WorkspaceReferenceInputTests.swift in Sources */,
 				4ABDBE6B29F86E8D00661B2D /* MessageParserTests.swift in Sources */,

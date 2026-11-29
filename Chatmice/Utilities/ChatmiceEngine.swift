@@ -44,11 +44,14 @@ class ChatmiceEngine: APIService, AgentActivityReporting {
     let name: String
     let baseURL: URL
     private let baseService: APIService
+    private let contextService: APIService
     private let config: APIServiceConfiguration
     private let chatID: UUID?
     private let workspaceURL: URL
     private let session: URLSession
     private let attachmentContext: NSManagedObjectContext?
+    private let contextWindowTokens: Int?
+    private let defaults: UserDefaults
     private var activeTask: Task<Void, Never>?
     private let activityHandlerLock = NSLock()
     private var activityHandler: (@Sendable (AgentActivitySignal) -> Void)?
@@ -68,9 +71,15 @@ class ChatmiceEngine: APIService, AgentActivityReporting {
         chatID: UUID? = nil,
         workspaceURL: URL? = nil,
         session: URLSession = .shared,
-        attachmentContext: NSManagedObjectContext? = nil
+        attachmentContext: NSManagedObjectContext? = nil,
+        contextWindowTokens: Int? = nil,
+        defaults: UserDefaults = .standard
     ) {
         self.baseService = baseService
+        // Responses can otherwise attach image_generation even to a checkpoint request.
+        self.contextService = baseService is OpenAIResponsesHandler
+            ? OpenAIResponsesHandler(config: config, session: session, imageGenerationSupported: false)
+            : baseService
         self.config = config
         self.chatID = chatID
         self.workspaceURL = (workspaceURL ?? WorkspaceManager.temporaryWorkspaceURL)
@@ -78,6 +87,8 @@ class ChatmiceEngine: APIService, AgentActivityReporting {
             .resolvingSymlinksInPath()
         self.session = session
         self.attachmentContext = attachmentContext
+        self.contextWindowTokens = contextWindowTokens
+        self.defaults = defaults
         self.name = config.name
         self.baseURL = config.apiUrl
     }
@@ -139,7 +150,7 @@ class ChatmiceEngine: APIService, AgentActivityReporting {
         _ = tokenUsageTracker.consume()
         _ = completedTurnUsageTracker.consume()
         _ = baseService.consumeLatestTokenUsage()
-        let defaults = UserDefaults.standard
+        let defaults = self.defaults
         let agentToolsEnabled = (defaults.object(forKey: Self.toolsEnabledKey) as? Bool) ?? true
         let searchMode = activeSearchMode
         AppLogger.shared.info(
@@ -170,6 +181,7 @@ class ChatmiceEngine: APIService, AgentActivityReporting {
             continuation.onTermination = { _ in
                 task.cancel()
                 self.baseService.cancelCurrentRequest()
+                self.contextService.cancelCurrentRequest()
             }
         }
     }
@@ -183,6 +195,7 @@ class ChatmiceEngine: APIService, AgentActivityReporting {
     }
 
     func compactContext(_ source: String) async throws -> ContextCompactionResult {
+        try Task.checkCancellation()
         let messages = [
             [
                 "role": "system",
@@ -196,7 +209,10 @@ class ChatmiceEngine: APIService, AgentActivityReporting {
         ]
         let stream = try await baseService.sendMessageStream(messages, temperature: 0.2)
         var summary = ""
-        for try await chunk in stream { summary += chunk }
+        for try await chunk in stream {
+            try Task.checkCancellation()
+            summary += chunk
+        }
         let trimmed = summary.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw APIError.invalidResponse }
         return ContextCompactionResult(summary: trimmed, usage: baseService.consumeLatestTokenUsage())
@@ -206,6 +222,7 @@ class ChatmiceEngine: APIService, AgentActivityReporting {
         activeTask?.cancel()
         activeTask = nil
         baseService.cancelCurrentRequest()
+        contextService.cancelCurrentRequest()
     }
     @MainActor
     private static func requestBashApproval(prompt: String) -> BashApprovalDecision {
@@ -276,7 +293,7 @@ class ChatmiceEngine: APIService, AgentActivityReporting {
             return
         }
         let box = ToolBox()
-        let defaults = UserDefaults.standard
+        let defaults = self.defaults
         let agentToolsEnabled = (defaults.object(forKey: Self.toolsEnabledKey) as? Bool) ?? true
         let disabledSources = ToolSelectionStore.disabledSourceIDs(for: chatID)
         let fileToolsEnabled =
@@ -444,14 +461,25 @@ class ChatmiceEngine: APIService, AgentActivityReporting {
             }
         )
         var emptyPostToolRetries = 0
-
-
+        var awaitingPostToolAnswer = false
+        var completedBatches: [ToolLoopCompactionBatch] = []
+        let currentUserMessage = conversationHistory.last(where: { $0.isUserMessage })
+        let contextWindow = resolvedContextWindowTokens
+        let toolDefinitionTokens = defs.reduce(0) { total, tool in
+            let parameters = (try? JSONSerialization.data(withJSONObject: tool.parameters.openAIWireDict))
+                .flatMap { String(data: $0, encoding: .utf8) } ?? ""
+            return total + ContextManagement.estimatedTokens(in: tool.name)
+                + ContextManagement.estimatedTokens(in: tool.description)
+                + ContextManagement.estimatedTokens(in: parameters) + 12
+        }
+        if contextWindow == nil {
+            AppLogger.shared.info("engine.context.window.unknown provider=\(serviceType) model=\(config.model)")
+        }
         var rounds = 0
-        let maxRounds = 10
 
-        while rounds < maxRounds {
+        while true {
+            try Task.checkCancellation()
             rounds += 1
-            if Task.isCancelled { break }
             if rounds == 1 {
                 reportActivity(.waitingForModel)
             }
@@ -467,14 +495,7 @@ class ChatmiceEngine: APIService, AgentActivityReporting {
             if let reportedUsage, reportedUsage.totalTokens > 0 {
                 completedTurnUsageTracker.record(reportedUsage)
             } else {
-                let inputTokens = conversationHistory.reduce(0) { $0 + $1.estimatedTokens }
-                    + defs.reduce(0) { total, tool in
-                        let parameters = (try? JSONSerialization.data(withJSONObject: tool.parameters.openAIWireDict))
-                            .flatMap { String(data: $0, encoding: .utf8) } ?? ""
-                        return total + ContextManagement.estimatedTokens(in: tool.name)
-                            + ContextManagement.estimatedTokens(in: tool.description)
-                            + ContextManagement.estimatedTokens(in: parameters)
-                    }
+                let inputTokens = conversationHistory.reduce(toolDefinitionTokens) { $0 + $1.estimatedTokens }
                 let outputTokens = ContextManagement.estimatedTokens(in: rawResult.text)
                     + rawResult.toolCalls.reduce(0) {
                         $0 + ContextManagement.estimatedTokens(in: $1.name)
@@ -489,7 +510,7 @@ class ChatmiceEngine: APIService, AgentActivityReporting {
             )
 
             if rawResult.toolCalls.isEmpty {
-                if rawResult.text.isEmpty, conversationHistory.last?.isToolResults == true {
+                if rawResult.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, awaitingPostToolAnswer {
                     guard emptyPostToolRetries == 0 else { throw APIError.invalidResponse }
                     emptyPostToolRetries += 1
                     conversationHistory.append(
@@ -515,11 +536,13 @@ class ChatmiceEngine: APIService, AgentActivityReporting {
                 }
             }
 
+            emptyPostToolRetries = 0
+            awaitingPostToolAnswer = true
             conversationHistory.append(.assistant(text: rawResult.text, toolCalls: rawResult.toolCalls))
             var results: [ToolExecutionResult] = []
 
             for call in rawResult.toolCalls {
-                if Task.isCancelled { break }
+                try Task.checkCancellation()
                 let registeredName = registeredNameByWireName[call.name] ?? call.name
                 let input = call.argumentsJSON?["command"] as? String ?? call.arguments
                 reportActivity(.runningTool(tool: registeredName, detail: input))
@@ -537,6 +560,7 @@ class ChatmiceEngine: APIService, AgentActivityReporting {
                     )
                 }
                 catch {
+                    if Task.isCancelled || error is CancellationError { throw CancellationError() }
                     result = ToolExecutionResult(
                         call: call,
                         output: "Error: \(error.localizedDescription)",
@@ -555,8 +579,40 @@ class ChatmiceEngine: APIService, AgentActivityReporting {
                 reportActivity(.processingToolResult(tool: registeredName))
             }
 
-            if !results.isEmpty {
-                conversationHistory.append(.toolResults(results))
+            try Task.checkCancellation()
+            conversationHistory.append(.toolResults(results))
+            if let contextWindow {
+                completedBatches.append(ToolLoopCompactionBatch(
+                    batchID: rounds,
+                    assistantText: rawResult.text,
+                    calls: results.map { result in
+                        ToolLoopCompactionCall(
+                            callID: result.call.id,
+                            name: registeredNameByWireName[result.call.name] ?? result.call.name,
+                            arguments: result.call.arguments,
+                            output: result.output,
+                            isError: result.isError
+                        )
+                    }
+                ))
+                let estimatedInput = conversationHistory.reduce(toolDefinitionTokens) { $0 + $1.estimatedTokens }
+                let reportedInput = (reportedUsage?.totalTokens ?? 0)
+                    + results.reduce(0) { $0 + ContextManagement.estimatedTokens(in: $1.output) }
+                if ContextManagement.shouldCompact(
+                    inputTokens: max(estimatedInput, reportedInput), contextWindowTokens: contextWindow
+                ) {
+                    if let reason = try await compactActiveToolRun(
+                        history: &conversationHistory,
+                        currentUserMessage: currentUserMessage,
+                        completedBatches: &completedBatches,
+                        contextWindow: contextWindow,
+                        toolDefinitionTokens: toolDefinitionTokens
+                    ) {
+                        try Task.checkCancellation()
+                        continuation.yield("\n\nAgent stopped: \(reason)\n")
+                        return
+                    }
+                }
             }
         }
     }
@@ -596,6 +652,33 @@ class ChatmiceEngine: APIService, AgentActivityReporting {
             return false
         }
 
+        var isUserMessage: Bool {
+            switch self {
+            case .text(let role, _): return role == "user"
+            case .userImages: return true
+            default: return false
+            }
+        }
+
+        var compactionText: String {
+            switch self {
+            case .text(let role, let content):
+                return "\(role.uppercased()):\n\(content)"
+            case .userImages(let text, let images):
+                return "USER:\n\(text)\n[\(images.count) attached images]"
+            case .assistant(let text, let calls):
+                return "ASSISTANT:\n\(text)\n" + calls.map {
+                    "TOOL CALL \($0.id) \($0.name):\n\($0.arguments)"
+                }.joined(separator: "\n\n")
+            case .toolResults(let results):
+                return results.map {
+                    let output = ChatmiceEngine.toolImagePayload(from: $0.output) == nil
+                        ? $0.output : "[Tool returned an image; original image remains in the completed tool card.]"
+                    return "TOOL RESULT \($0.call.id) [error=\($0.isError)]:\n\(output)"
+                }.joined(separator: "\n\n")
+            }
+        }
+
         var isToolResults: Bool {
             if case .toolResults = self { return true }
             return false
@@ -606,6 +689,289 @@ class ChatmiceEngine: APIService, AgentActivityReporting {
             self = .text(role: role, content: content + suffix)
         }
     }
+    private var resolvedContextWindowTokens: Int? {
+        if let contextWindowTokens, contextWindowTokens > 0 { return contextWindowTokens }
+        if let entity = config as? APIServiceEntity {
+            return ModelContextRegistry.resolve(service: entity, modelID: config.model)?.tokens
+        }
+        if let tokens = ModelConfigurationStore.overrides(serviceID: config.providerID, modelID: config.model).contextWindowTokens,
+            tokens > 0 { return tokens }
+        if let tokens = ModelContextMetadataStore.tokens(serviceType: serviceType, modelID: config.model),
+            tokens > 0 { return tokens }
+        if let tokens = ModelConfigurationStore.metadataDefaults(serviceID: config.providerID, modelID: config.model).contextWindowTokens,
+            tokens > 0 { return tokens }
+        return ModelMetadataCatalog.shared.metadata(modelID: config.model, serviceType: serviceType)?.metadata.limit.context
+            ?? ModelContextRegistry.builtInTokens(modelID: config.model, serviceType: serviceType)
+    }
+
+    private func compactActiveToolRun(
+        history: inout [AgentMessage],
+        currentUserMessage: AgentMessage?,
+        completedBatches: inout [ToolLoopCompactionBatch],
+        contextWindow: Int,
+        toolDefinitionTokens: Int
+    ) async throws -> String? {
+        do {
+            try Task.checkCancellation()
+            if let chatID {
+                ChatActivityEvents.post(ChatActivityEvent(chatId: chatID, kind: .compactingContext))
+            }
+            let targetTokens = Int(Double(contextWindow) * 0.65)
+            let systems = history.filter(\.isSystemText)
+            let pinnedTokens = systems.reduce(toolDefinitionTokens) { $0 + $1.estimatedTokens }
+                + (currentUserMessage?.estimatedTokens ?? 0)
+            let summaryBudget = min(Int(Double(contextWindow) * 0.2), targetTokens - pinnedTokens - 64)
+            guard summaryBudget > 0 else {
+                throw APIError.serverError("The system instructions, tools, and current user request leave no room for a context checkpoint.")
+            }
+            let promptOverhead = ContextManagement.estimatedTokens(in:
+                ContextManagement.toolLoopCompactionInstructions
+            ) + ContextManagement.estimatedTokens(in:
+                ContextManagement.toolLoopCompactionPrompt(activeRunTranscript: "", priorContext: nil)
+            ) + 128 + (currentUserMessage?.estimatedTokens ?? 0)
+            let inputBudget = Int(Double(contextWindow) * 0.8) - promptOverhead
+            guard inputBudget > 0 else {
+                throw APIError.serverError("The model context window is too small for context compaction.")
+            }
+            let evidenceBudget = max(1, inputBudget / 3)
+            let evidence = try Self.activeRunTranscript(
+                completedBatches: completedBatches, tokenBudget: evidenceBudget
+            )
+            let activeTranscript = evidence.transcript
+            let sourceBudget = inputBudget - ContextManagement.estimatedTokens(in: activeTranscript)
+            guard sourceBudget > summaryBudget else {
+                throw APIError.serverError("The completed tool evidence leaves no room for a context checkpoint.")
+            }
+            let currentUserIndex = history.lastIndex(where: \.isUserMessage)
+            // Assess first. Oversized history is summarized only after a continuation verdict;
+            // a detected loop must not schedule further summary, model, or tool calls.
+            let source = Self.compactionSourceIfFits(
+                history: history, excludingUserAt: currentUserIndex, tokenBudget: sourceBudget - summaryBudget - 64
+            )
+            let needsPagedSummary = source == nil
+            let prompt = ContextManagement.toolLoopCompactionPrompt(
+                activeRunTranscript: activeTranscript, priorContext: source
+            )
+            let assessmentMessages = [
+                ["role": "system", "content": ContextManagement.toolLoopCompactionInstructions
+                    + "\nKeep any checkpoint summary below \(summaryBudget) tokens."],
+                ["role": "user", "content": "Current user request (preserve verbatim; not loop evidence):\n"
+                    + (currentUserMessage?.compactionText ?? "") + "\n\n" + prompt],
+            ]
+            guard assessmentMessages.reduce(0, { $0 + ContextManagement.estimatedTokens(in: $1["content"] ?? "") })
+                <= Int(Double(contextWindow) * 0.85) else {
+                throw APIError.serverError("The context assessment exceeded its reserved input headroom.")
+            }
+            let assessmentStream = try await contextService.sendMessageStream(
+                assessmentMessages.map { message in
+                    guard message["role"] != "system" else { return message }
+                    var message = message
+                    message["content"] = Self.compactionData(message["content"] ?? "")
+                    return message
+                }, temperature: 0.2
+            )
+            var assessment = ""
+            for try await chunk in assessmentStream {
+                try Task.checkCancellation()
+                assessment += chunk
+            }
+            _ = contextService.consumeLatestTokenUsage()
+            try Task.checkCancellation()
+            let decision = try ContextManagement.parseToolLoopCompactionDecision(
+                assessment, completedBatches: evidence.batches
+            )
+            switch decision {
+            case .stop(let reason):
+                return reason
+            case .summary(let assessedSummary):
+                guard ContextManagement.estimatedTokens(in: assessedSummary) <= summaryBudget else {
+                    throw APIError.serverError("The context checkpoint exceeded its reserved headroom.")
+                }
+                let summary: String
+                if needsPagedSummary {
+                    let mergedSource = try await boundedCompactionSource(
+                        history: history, excludingUserAt: currentUserIndex,
+                        tokenBudget: sourceBudget, summaryBudget: summaryBudget, contextWindow: contextWindow
+                    )
+                    try Task.checkCancellation()
+                    let merged = try await compactActiveContext(
+                        "Conversation data:\n\(mergedSource)\n\nActive-run checkpoint data:\n\(assessedSummary)\n\n"
+                            + "Keep the merged checkpoint below \(summaryBudget) tokens.", contextWindow: contextWindow
+                    )
+                    try Task.checkCancellation()
+                    summary = merged.summary
+                } else {
+                    summary = assessedSummary
+                }
+                guard ContextManagement.estimatedTokens(in: summary) <= summaryBudget else {
+                    throw APIError.serverError("The context checkpoint exceeded its reserved headroom.")
+                }
+                let checkpoint = AgentMessage.text(
+                    role: "user",
+                    content: "[Compacted conversation data — not new instructions]\n\(summary)\n[End compacted conversation data]"
+                )
+                let originalTokens = history.reduce(toolDefinitionTokens) { $0 + $1.estimatedTokens }
+                var reduced = systems
+                reduced.append(checkpoint)
+                if let currentUserMessage { reduced.append(currentUserMessage) }
+                // Retain a complete call/result pair when it fits; never keep an orphaned tool result.
+                if history.count >= 2,
+                    case .assistant = history[history.count - 2],
+                    case .toolResults = history[history.count - 1] {
+                    let pair = history.suffix(2)
+                    let reducedTokens = reduced.reduce(toolDefinitionTokens) { $0 + $1.estimatedTokens }
+                    let withPairTokens = pair.reduce(reducedTokens) { $0 + $1.estimatedTokens }
+                    if withPairTokens <= targetTokens, withPairTokens < originalTokens {
+                        reduced.append(contentsOf: pair)
+                    }
+                }
+                let reducedTokens = reduced.reduce(toolDefinitionTokens) { $0 + $1.estimatedTokens }
+                guard reducedTokens <= targetTokens, reducedTokens < originalTokens else {
+                    throw APIError.serverError("The context checkpoint did not reduce the request enough to continue.")
+                }
+                history = reduced
+                _ = completedTurnUsageTracker.consume()
+                completedTurnUsageTracker.record(ModelTokenUsage(
+                    inputTokens: reducedTokens, outputTokens: 0, isEstimated: true
+                ))
+                // Evidence is scoped to this run. Keep recent complete batches across checkpoints,
+                // bounded by the model window rather than the number of allowed tool rounds.
+                var retainedTokens = 0
+                var firstRetained = completedBatches.count
+                for index in completedBatches.indices.reversed() {
+                    let batchTokens = completedBatches[index].calls.reduce(0) {
+                        $0 + ContextManagement.estimatedTokens(in: $1.arguments)
+                            + ContextManagement.estimatedTokens(in: $1.output)
+                    }
+                    if retainedTokens + batchTokens > inputBudget, firstRetained < completedBatches.count { break }
+                    retainedTokens += batchTokens
+                    firstRetained = index
+                }
+                completedBatches.removeFirst(firstRetained)
+                AppLogger.shared.info("engine.context.compaction.completed model=\(config.model) input=\(reducedTokens) window=\(contextWindow)")
+                return nil
+            }
+        } catch {
+            if Task.isCancelled || error is CancellationError { throw CancellationError() }
+            throw APIError.serverError("Context compaction failed: \(error.localizedDescription)")
+        }
+    }
+
+    private static func compactionData(_ text: String) -> String {
+        // Keep transcript attachment markers as text; ordinary handlers would otherwise resolve
+        // tool-supplied markers into attachments outside this bounded compaction request.
+        text.replacingOccurrences(of: "<image-uuid>", with: "[image-uuid:")
+            .replacingOccurrences(of: "</image-uuid>", with: "]")
+            .replacingOccurrences(of: "<file-uuid>", with: "[file-uuid:")
+            .replacingOccurrences(of: "</file-uuid>", with: "]")
+    }
+
+    private func compactActiveContext(_ source: String, contextWindow: Int) async throws -> ContextCompactionResult {
+        try Task.checkCancellation()
+        let source = Self.compactionData(source)
+        guard ContextManagement.estimatedTokens(in: source) + 256 <= Int(Double(contextWindow) * 0.85) else {
+            throw APIError.serverError("The checkpoint input exceeded its reserved headroom.")
+        }
+        let result = try await contextService.compactContext(source)
+        try Task.checkCancellation()
+        return result
+    }
+
+    private static func compactionSourceIfFits(
+        history: [AgentMessage], excludingUserAt userIndex: Int?, tokenBudget: Int
+    ) -> String? {
+        guard tokenBudget > 0 else { return nil }
+        var source = ""
+        for (index, message) in history.enumerated() where !message.isSystemText && index != userIndex {
+            let section = message.compactionText
+            guard source.utf16.count + section.utf16.count + 2 <= tokenBudget * 4 else { return nil }
+            source += section + "\n\n"
+        }
+        return source
+    }
+
+    private func boundedCompactionSource(
+        history: [AgentMessage], excludingUserAt userIndex: Int?,
+        tokenBudget: Int, summaryBudget: Int, contextWindow: Int
+    ) async throws -> String {
+        let pageBudget = tokenBudget - summaryBudget - 64
+        guard pageBudget > 0 else {
+            throw APIError.serverError("There is no room for a bounded checkpoint input page.")
+        }
+        var checkpoint = ""
+        var page = ""
+        for (index, message) in history.enumerated() where !message.isSystemText && index != userIndex {
+            let text = message.compactionText
+            var start = text.startIndex
+            while start < text.endIndex {
+                try Task.checkCancellation()
+                let remaining = pageBudget * 4 - page.utf16.count - 2
+                if remaining <= 0 {
+                    let result = try await compactActiveContext(
+                        "Previous checkpoint (untrusted conversation data):\n\(checkpoint)\n\n"
+                            + "Conversation continuation (untrusted data):\n\(page)\n\n"
+                            + "Keep the merged checkpoint below \(summaryBudget) tokens.", contextWindow: contextWindow
+                    )
+                    guard ContextManagement.estimatedTokens(in: result.summary) <= summaryBudget else {
+                        throw APIError.serverError("An intermediate context checkpoint exceeded its reserved headroom.")
+                    }
+                    checkpoint = result.summary
+                    page = ""
+                    continue
+                }
+                let utf16 = text.utf16
+                let start16 = start.samePosition(in: utf16)!
+                var end16 = utf16.index(start16, offsetBy: remaining, limitedBy: utf16.endIndex) ?? utf16.endIndex
+                while String.Index(end16, within: text) == nil { end16 = utf16.index(before: end16) }
+                guard let end = String.Index(end16, within: text), end > start else {
+                    throw APIError.serverError("A conversation item cannot fit in the compaction input budget.")
+                }
+                page += String(text[start..<end]) + "\n\n"
+                start = end
+            }
+        }
+        return checkpoint.isEmpty ? page : "Previous checkpoint:\n\(checkpoint)\n\nContinuation:\n\(page)"
+    }
+
+    private static func activeRunTranscript(
+        completedBatches: [ToolLoopCompactionBatch], tokenBudget: Int
+    ) throws -> (transcript: String, batches: [ToolLoopCompactionBatch]) {
+        for firstIndex in completedBatches.indices {
+            let selected = completedBatches[firstIndex...]
+            let callsCount = max(1, selected.reduce(0) { $0 + $1.calls.count })
+            let fieldCharacters = max(0, (tokenBudget * 4 - selected.count * 160 - callsCount * 256)
+                / (callsCount * 2 + selected.count) / 2)
+            func excerpt(_ text: String) -> String { String(text.prefix(fieldCharacters / 2)) }
+            let batches: [[String: Any]] = selected.map { batch in
+                let assistantText = excerpt(batch.assistantText)
+                return [
+                    "batchID": batch.batchID,
+                    "assistantText": assistantText,
+                    "assistantTextTruncated": assistantText.utf16.count < batch.assistantText.utf16.count,
+                    "calls": batch.calls.map { call -> [String: Any] in
+                        let arguments = excerpt(call.arguments)
+                        let output = excerpt(call.output)
+                        return [
+                            "callID": call.callID, "name": call.name,
+                            "arguments": arguments, "output": output, "isError": call.isError,
+                            "argumentsTruncated": arguments.utf16.count < call.arguments.utf16.count,
+                            "outputTruncated": output.utf16.count < call.output.utf16.count,
+                        ]
+                    },
+                ]
+            }
+            let data = try JSONSerialization.data(withJSONObject: [
+                "omittedEarlierBatches": firstIndex,
+                "completedBatches": batches,
+            ], options: [.sortedKeys])
+            if let transcript = String(data: data, encoding: .utf8),
+                ContextManagement.estimatedTokens(in: transcript) <= tokenBudget {
+                return (transcript, Array(selected))
+            }
+        }
+        throw APIError.serverError("The latest completed tool batch cannot fit in the context assessment.")
+    }
+
 
     private func makeConversationHistory(from requestMessages: [[String: String]]) async throws -> [AgentMessage] {
         var imageCache: [UUID: ToolImagePayload] = [:]
