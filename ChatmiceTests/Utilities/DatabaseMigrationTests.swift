@@ -171,6 +171,90 @@ final class DatabaseMigrationTests: XCTestCase {
         XCTAssertEqual(export.documents.count, 0)
     }
 
+    // MARK: - Backup directory migration
+
+    func testDeletedLegacyBackupsAreNotImportedAgain() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? fm.removeItem(at: root) }
+        let legacy = root.appendingPathComponent("Legacy", isDirectory: true)
+        let canonical = root.appendingPathComponent("Backups", isDirectory: true)
+
+        // Cover both zero-byte legacy databases and ordinary backups. Seed the
+        // destination too, as previous app versions already copied these files.
+        for (name, data) in [("Empty", Data()), ("Nonempty", Data("backup".utf8))] {
+            for directory in [legacy, canonical] {
+                let folder = directory.appendingPathComponent(name, isDirectory: true)
+                try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+                try data.write(to: folder.appendingPathComponent("macaiDataModel.sqlite"))
+            }
+        }
+
+        try DatabaseBackupManager.migrateLegacyBackups(from: legacy, to: canonical)
+        for name in ["Empty", "Nonempty"] {
+            let url = canonical.appendingPathComponent(name, isDirectory: true)
+            let data = try Data(contentsOf: url.appendingPathComponent("macaiDataModel.sqlite"))
+            let backup = DatabaseBackupInfo(name: name, url: url, date: nil, sizeBytes: Int64(data.count))
+            try DatabaseBackupManager.deleteBackup(backup)
+            XCTAssertFalse(fm.fileExists(atPath: url.path))
+        }
+
+        // Refresh/relaunch must respect the on-disk completion marker.
+        for _ in 0..<2 {
+            try DatabaseBackupManager.migrateLegacyBackups(from: legacy, to: canonical)
+            for name in ["Empty", "Nonempty"] {
+                XCTAssertFalse(fm.fileExists(atPath: canonical.appendingPathComponent(name).path))
+                XCTAssertTrue(fm.fileExists(atPath: legacy.appendingPathComponent(name).path))
+            }
+        }
+    }
+
+    func testLegacyBackupMigrationCopiesMissingBackupsWithoutOverwritingExistingOnes() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? fm.removeItem(at: root) }
+        let legacy = root.appendingPathComponent("Legacy", isDirectory: true)
+        let canonical = root.appendingPathComponent("Backups", isDirectory: true)
+        let original = Data("legacy backup".utf8)
+        let existing = Data("current backup".utf8)
+
+        for name in ["Missing", "Existing"] {
+            let folder = legacy.appendingPathComponent(name, isDirectory: true)
+            try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+            try original.write(to: folder.appendingPathComponent("macaiDataModel.sqlite"))
+        }
+        let existingFolder = canonical.appendingPathComponent("Existing", isDirectory: true)
+        try fm.createDirectory(at: existingFolder, withIntermediateDirectories: true)
+        try existing.write(to: existingFolder.appendingPathComponent("macaiDataModel.sqlite"))
+
+        try DatabaseBackupManager.migrateLegacyBackups(from: legacy, to: canonical)
+
+        XCTAssertEqual(
+            try Data(contentsOf: canonical.appendingPathComponent("Missing/macaiDataModel.sqlite")), original
+        )
+        XCTAssertEqual(try Data(contentsOf: existingFolder.appendingPathComponent("macaiDataModel.sqlite")), existing)
+        XCTAssertTrue(fm.fileExists(atPath: legacy.appendingPathComponent("Missing/macaiDataModel.sqlite").path))
+    }
+
+    func testFailedLegacyBackupMigrationCanBeRetried() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? fm.removeItem(at: root) }
+        let legacy = root.appendingPathComponent("Legacy", isDirectory: true)
+        let canonical = root.appendingPathComponent("Backups", isDirectory: true)
+        let folder = legacy.appendingPathComponent("Empty", isDirectory: true)
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data().write(to: folder.appendingPathComponent("macaiDataModel.sqlite"))
+        // A file at the destination prevents creation of the backup directory.
+        try Data().write(to: canonical)
+
+        XCTAssertThrowsError(try DatabaseBackupManager.migrateLegacyBackups(from: legacy, to: canonical))
+        try fm.removeItem(at: canonical)
+        try DatabaseBackupManager.migrateLegacyBackups(from: legacy, to: canonical)
+
+        XCTAssertTrue(fm.fileExists(atPath: canonical.appendingPathComponent("Empty/macaiDataModel.sqlite").path))
+    }
+
     // MARK: - Helpers
 
     private struct StoreURLs {

@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		B8F100032026120100000003 /* ZIPFoundation in Frameworks */ = {isa = PBXBuildFile; productRef = B8F100012026120100000001 /* ZIPFoundation */; };
+		B8F100042026120100000004 /* SkillImportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B8F100052026120100000005 /* SkillImportTests.swift */; };
 		C4A700022026101100000002 /* Workspace.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4A700012026101100000001 /* Workspace.swift */; };
 		C4A700042026101100000004 /* WorkspaceCreationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4A700032026101100000003 /* WorkspaceCreationView.swift */; };
 		C4A700062026101100000006 /* WorkspaceMentionSuggestions.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4A700052026101100000005 /* WorkspaceMentionSuggestions.swift */; };
@@ -199,6 +201,7 @@
 		C4A7000B202610120000000B /* ChatLayoutTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatLayoutTests.swift; sourceTree = "<group>"; };
 		C4A700152026102700000015 /* MCPOAuthDiscoveryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPOAuthDiscoveryTests.swift; sourceTree = "<group>"; };
 		A17C71022026102400000002 /* ChatActivityStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatActivityStoreTests.swift; sourceTree = "<group>"; };
+		B8F100052026120100000005 /* SkillImportTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SkillImportTests.swift; sourceTree = "<group>"; };
 		A17C71042026102400000004 /* PersistenceControllerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersistenceControllerTests.swift; sourceTree = "<group>"; };
 		C4A7000D202610130000000D /* WorkspaceReferenceInputTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceReferenceInputTests.swift; sourceTree = "<group>"; };
 		C4A7000F202610130000000F /* WorkspaceFileBrowser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceFileBrowser.swift; sourceTree = "<group>"; };
@@ -351,6 +354,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				B8F100032026120100000003 /* ZIPFoundation in Frameworks */,
 				4A51EC6229C32AF700973D83 /* Highlightr in Frameworks */,
 				4A2842492C87014800E5C920 /* KeychainAccess in Frameworks */,
 				4A471B862C29C56800C66926 /* SwiftMath in Frameworks */,
@@ -646,6 +650,7 @@
 		4A399CA929BC8FF200E98796 /* ChatmiceTests */ = {
 			isa = PBXGroup;
 			children = (
+				B8F100052026120100000005 /* SkillImportTests.swift */,
 				16D75E6599084CC8A6C8587C /* APIServiceTemplateProviderTests.swift */,
 				C4A700072026101200000007 /* WorkspaceTests.swift */,
 				A611B1042026111000000004 /* SidebarConversationTests.swift */,
@@ -740,6 +745,7 @@
 			);
 			name = Chatmice;
 			packageProductDependencies = (
+				B8F100012026120100000001 /* ZIPFoundation */,
 				4A51EC6129C32AF700973D83 /* Highlightr */,
 				4A7E1BDA29C910F900E57DC2 /* Sparkle */,
 				4A471B852C29C56800C66926 /* SwiftMath */,
@@ -819,6 +825,7 @@
 			);
 			mainGroup = 4A399C8C29BC8FEF00E98796;
 			packageReferences = (
+				B8F100022026120100000002 /* XCRemoteSwiftPackageReference "ZIPFoundation" */,
 				4A51EC6029C32AF600973D83 /* XCRemoteSwiftPackageReference "Highlightr" */,
 				4A7E1BD929C910F800E57DC2 /* XCRemoteSwiftPackageReference "Sparkle" */,
 				4A471B842C29C56800C66926 /* XCRemoteSwiftPackageReference "SwiftMath" */,
@@ -994,6 +1001,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				B8F100042026120100000004 /* SkillImportTests.swift in Sources */,
 				0E7C2F2B3A4D4E5F9B8C7D6E /* MessageCellTests.swift in Sources */,
 				C4A700082026101200000008 /* WorkspaceTests.swift in Sources */,
 				A611B1032026111000000003 /* SidebarConversationTests.swift in Sources */,
@@ -1168,7 +1176,7 @@
 				CODE_SIGN_IDENTITY = "Apple Development";
 				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 17;
+				CURRENT_PROJECT_VERSION = 18;
 				DEVELOPMENT_TEAM = KJ5KHP7B96;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_PREVIEWS = YES;
@@ -1190,7 +1198,7 @@
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
-				MARKETING_VERSION = 1.2.1;
+				MARKETING_VERSION = 1.2.2;
 				ONLY_ACTIVE_ARCH = YES;
 				PRODUCT_BUNDLE_IDENTIFIER = xeric.com.chatmice;
 				PRODUCT_NAME = Chatmice;
@@ -1214,7 +1222,7 @@
 				CODE_SIGN_IDENTITY = "Developer ID Application";
 				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "Developer ID Application";
 				CODE_SIGN_STYLE = Manual;
-				CURRENT_PROJECT_VERSION = 17;
+				CURRENT_PROJECT_VERSION = 18;
 				DEVELOPMENT_TEAM = KJ5KHP7B96;
 				ENABLE_HARDENED_RUNTIME = YES;
 				MOMC_NO_INVERSE_RELATIONSHIP_WARNINGS = YES;
@@ -1238,7 +1246,7 @@
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
-				MARKETING_VERSION = 1.2.1;
+				MARKETING_VERSION = 1.2.2;
 				ONLY_ACTIVE_ARCH = NO;
 				PRODUCT_BUNDLE_IDENTIFIER = xeric.com.chatmice;
 				PRODUCT_NAME = Chatmice;
@@ -1383,6 +1391,11 @@
 /* End XCConfigurationList section */
 
 /* Begin XCRemoteSwiftPackageReference section */
+		B8F100022026120100000002 /* XCRemoteSwiftPackageReference "ZIPFoundation" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/weichsel/ZIPFoundation";
+			requirement = { kind = exactVersion; version = 0.9.19; };
+		};
 		4A2842472C87014800E5C920 /* XCRemoteSwiftPackageReference "KeychainAccess" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/kishikawakatsumi/KeychainAccess";
@@ -1426,6 +1439,11 @@
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		B8F100012026120100000001 /* ZIPFoundation */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = B8F100022026120100000002 /* XCRemoteSwiftPackageReference "ZIPFoundation" */;
+			productName = ZIPFoundation;
+		};
 		4A2842482C87014800E5C920 /* KeychainAccess */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = 4A2842472C87014800E5C920 /* XCRemoteSwiftPackageReference "KeychainAccess" */;

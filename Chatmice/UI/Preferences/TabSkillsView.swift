@@ -7,6 +7,7 @@
 
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct TabToolsView: View {
     @AppStorage("chatmiceToolsEnabled") private var toolsEnabled = true
@@ -305,7 +306,14 @@ struct TabSkillsView: View {
     @State private var storeFilter = SkillStoreFilter.all
     @AppStorage("selectedSkillsStore") private var selectedStoreID = SkillStoreSource.anthropic.id
     @State private var isLoadingStore = false
+    @State private var isImporting = false
+    @State private var showingTextImport = false
+    @State private var importName = ""
+    @State private var importText = ""
+    @State private var importMessage: String?
+    @State private var textImportError: String?
     private let installer = SkillMarketplaceInstaller()
+    private let localImporter = SkillImporter()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -315,12 +323,25 @@ struct TabSkillsView: View {
                         Toggle("Enable Agent Skills", isOn: $skillsEnabled)
                             .toggleStyle(.switch)
                         Spacer()
+                        if isImporting { ProgressView().controlSize(.small) }
+                        Menu {
+                            Button("Import File…") { chooseSkillFile() }
+                            Button("Paste Text…") {
+                                textImportError = nil
+                                showingTextImport = true
+                            }
+                        } label: {
+                            Label("Import", systemImage: "square.and.arrow.down")
+                        }
+                        .menuStyle(.borderlessButton)
+                        .fixedSize()
+                        .disabled(isImporting)
                         Button("Open Skills Folder") { openSkillsFolder() }
                             .buttonStyle(.bordered)
                             .controlSize(.small)
                     }
                     Text(
-                        "Skills are SKILL.md instruction bundles loaded on demand by the agent. Disable individual skills without deleting their files."
+                        "Import Markdown/text files, paste instructions, or import ZIP bundles containing SKILL.md. Only import skills from sources you trust."
                     )
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -335,7 +356,7 @@ struct TabSkillsView: View {
                             "No Skills Installed",
                             systemImage: "puzzlepiece.extension",
                             description: Text(
-                                "Install a skill from the Store below or place a SKILL.md folder in the Chatmice skills directory."
+                                "Import a text or ZIP file, paste skill instructions, or install a skill from the Store below."
                             )
                         )
                         .frame(maxWidth: .infinity, minHeight: 110)
@@ -419,12 +440,17 @@ struct TabSkillsView: View {
                 .padding(8)
             }
 
+            if let importMessage {
+                Label(importMessage, systemImage: "checkmark.circle.fill")
+                    .font(.caption).foregroundStyle(.green)
+            }
             if let errorMessage {
                 Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
                     .font(.caption)
                     .foregroundStyle(.red)
             }
         }
+        .sheet(isPresented: $showingTextImport) { textImportSheet }
         .task {
             await refreshSkills()
             await refreshStore()
@@ -582,6 +608,88 @@ struct TabSkillsView: View {
         catch {
             if storeItems.isEmpty { errorMessage = error.localizedDescription }
         }
+    }
+
+    @MainActor
+    private func chooseSkillFile() {
+        let panel = NSOpenPanel()
+        panel.title = "Import Skill"
+        panel.message = "Choose a UTF-8 Markdown/text file or a ZIP containing SKILL.md bundles."
+        panel.allowedContentTypes = [.plainText, .zip, UTType(filenameExtension: "md") ?? .plainText,
+                                     UTType(filenameExtension: "markdown") ?? .plainText]
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        isImporting = true
+        errorMessage = nil
+        importMessage = nil
+        Task {
+            defer { isImporting = false }
+            do {
+                let identifiers = try await localImporter.importFile(url)
+                await finishImport(identifiers)
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    @MainActor
+    private func importPastedText() {
+        isImporting = true
+        textImportError = nil
+        errorMessage = nil
+        importMessage = nil
+        Task {
+            defer { isImporting = false }
+            do {
+                let identifiers = try await localImporter.importText(importText, suggestedName: importName)
+                await finishImport(identifiers)
+                showingTextImport = false
+                importName = ""
+                importText = ""
+            } catch {
+                textImportError = error.localizedDescription
+            }
+        }
+    }
+
+    @MainActor
+    private func finishImport(_ identifiers: [String]) async {
+        for identifier in identifiers { SkillEnablementStore.setEnabled(true, identifier: identifier) }
+        await refreshSkills()
+        importMessage = "Imported \(identifiers.count) skill(s)."
+    }
+
+    private var textImportSheet: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Import Skill from Text").font(.headline)
+            Text("Paste Markdown or plain-text instructions. A frontmatter name takes precedence over the name below.")
+                .font(.caption).foregroundStyle(.secondary)
+            TextField("Skill name (required without frontmatter name)", text: $importName)
+                .textFieldStyle(.roundedBorder)
+            TextEditor(text: $importText)
+                .font(.system(.body, design: .monospaced))
+                .frame(minHeight: 240)
+                .border(Color.secondary.opacity(0.3))
+            if let textImportError {
+                Text(textImportError).font(.caption).foregroundStyle(.red)
+            }
+            HStack {
+                Text("Only import skills from sources you trust.").font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                if isImporting { ProgressView().controlSize(.small) }
+                Button("Cancel") { showingTextImport = false }
+                    .keyboardShortcut(.cancelAction)
+                    .disabled(isImporting)
+                Button("Import") { importPastedText() }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(isImporting || importText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+        .padding(20)
+        .frame(width: 560, height: 410)
+        .interactiveDismissDisabled(isImporting)
     }
 
     private func openSkillsFolder() {

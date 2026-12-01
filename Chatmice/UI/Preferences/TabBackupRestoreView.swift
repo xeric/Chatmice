@@ -52,32 +52,47 @@ struct DatabaseBackupInfo: Identifiable, Hashable {
 // MARK: - Backup Discovery
 
 enum DatabaseBackupManager {
+    private static let directoryMigrationLock = NSLock()
+
     static func backupsDirectoryURL() -> URL? {
         let canonicalURL = AppConstants.backupsDirectoryURL
         let bundleID = Bundle.main.bundleIdentifier ?? "xeric.com.chatmice"
         let legacyURL = NSPersistentContainer.defaultDirectoryURL()
             .appendingPathComponent(bundleID, isDirectory: true)
             .appendingPathComponent("Backups", isDirectory: true)
-        let fm = FileManager.default
 
-        if legacyURL != canonicalURL, fm.fileExists(atPath: legacyURL.path) {
-            do {
-                try fm.createDirectory(at: canonicalURL, withIntermediateDirectories: true)
-                for item in try fm.contentsOfDirectory(
-                    at: legacyURL,
-                    includingPropertiesForKeys: nil,
-                    options: [.skipsHiddenFiles]
-                ) {
-                    let destination = canonicalURL.appendingPathComponent(item.lastPathComponent)
-                    guard !fm.fileExists(atPath: destination.path) else { continue }
-                    try fm.copyItem(at: item, to: destination)
-                }
-            }
-            catch {
-                AppLogger.shared.error("backup.directoryMigration failed=\(error.localizedDescription)")
-            }
+        do {
+            try migrateLegacyBackups(from: legacyURL, to: canonicalURL)
+        } catch {
+            AppLogger.shared.error("backup.directoryMigration failed=\(error.localizedDescription)")
         }
         return canonicalURL
+    }
+
+    static func migrateLegacyBackups(from legacyURL: URL, to canonicalURL: URL) throws {
+        directoryMigrationLock.lock()
+        defer { directoryMigrationLock.unlock() }
+
+        let fm = FileManager.default
+        let markerURL = canonicalURL.appendingPathComponent(".legacy-backups-migrated")
+        guard legacyURL.standardizedFileURL != canonicalURL.standardizedFileURL,
+              fm.fileExists(atPath: legacyURL.path),
+              !fm.fileExists(atPath: markerURL.path) else { return }
+
+        try fm.createDirectory(at: canonicalURL, withIntermediateDirectories: true)
+        for item in try fm.contentsOfDirectory(
+            at: legacyURL,
+            includingPropertiesForKeys: nil,
+            options: [.skipsHiddenFiles]
+        ) {
+            let destination = canonicalURL.appendingPathComponent(item.lastPathComponent)
+            guard !fm.fileExists(atPath: destination.path) else { continue }
+            try fm.copyItem(at: item, to: destination)
+        }
+
+        // Keep the legacy originals, but never re-import deleted backups on refresh
+        // or app restart. Only mark completion after all copies have succeeded.
+        try Data().write(to: markerURL, options: .atomic)
     }
 
     private static func activeStoreURL() -> URL? {
