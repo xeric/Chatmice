@@ -2,6 +2,10 @@
   <img width="192" height="192" alt="Chatmice app icon" src="docs/images/chatmice-app-icon.png" />
 </div>
 <h1 align="center">Chatmice</h1>
+
+<a href="#"><img alt="GitHub top language" src="https://img.shields.io/github/languages/top/xeric/Chatmice"></a> <a href="#"><img alt="GitHub code size in bytes" src="https://img.shields.io/github/languages/code-size/xeric/Chatmice"></a> <a href="https://github.com/xeric/Chatmice/actions/workflows/swift-xcode.yml"><img alt="GitHub Workflow Status" src="https://img.shields.io/github/actions/workflow/status/xeric/Chatmice/swift-xcode.yml"></a> <a href="https://github.com/xeric/Chatmice/blob/main/LICENSE.md"><img alt="GitHub" src="https://img.shields.io/github/license/xeric/Chatmice"></a>
+<a href="https://github.com/xeric/Chatmice/releases/latest"><img alt="GitHub all releases" src="https://img.shields.io/github/downloads/xeric/Chatmice/total"></a>
+
 <p align="center"><strong>Your models. Your projects. A native Mac workspace.</strong></p>
 <p align="center">
   <a href="https://github.com/xeric/Chatmice/releases/latest">Download for macOS</a> ·
