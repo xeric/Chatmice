@@ -547,6 +547,7 @@ final class ChatmiceTests: XCTestCase {
         XCTAssertFalse(sourceIDs.contains(ToolSourceID.computerUse))
     }
 
+    @MainActor
     func testResponsesTurnKeepsConfiguredWireAPIWhenToolsAreDisabled() async throws {
         let chatID = UUID()
         let defaults = UserDefaults.standard
@@ -617,6 +618,7 @@ final class ChatmiceTests: XCTestCase {
         XCTAssertTrue(tools.contains { $0["type"] as? String == "web_search_preview" })
     }
 
+    @MainActor
     func testResponsesTurnFallsBackToChatCompletionsOnlyAfterResponsesRejectsTools() async throws {
         let chatID = UUID()
         let defaults = UserDefaults.standard

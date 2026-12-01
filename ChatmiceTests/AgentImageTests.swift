@@ -340,7 +340,7 @@ private final class AgentImageFixture {
         var search = WebSearchSettings.load()
         search.enabled = false
         search.save()
-        SearchModeStore.setMode(.off, for: chatID)
+        await SearchModeStore.setMode(.off, for: chatID)
         // An explicit per-chat selection avoids inheriting disabled user defaults.
         ToolSelectionStore.setSourceEnabled(true, sourceID: ToolSourceID.fileTool, for: chatID)
         let servers = await MCPService.shared.statuses()

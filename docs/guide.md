@@ -55,6 +55,7 @@ the compacted view. Review important details rather than assuming a summary pres
 During an active tool run, compaction also checks completed results for a repeated, unproductive loop.
 Productive work can continue beyond ten tool rounds; there is no fixed ten-round cutoff.
 If the run is stopped for repetition, the chat shows an explicit explanation of the observed loop.
+Search-mode changes are serialized on the main actor to prevent a UI deadlock during tool-enabled requests.
 
 ### Text-to-image generation
 

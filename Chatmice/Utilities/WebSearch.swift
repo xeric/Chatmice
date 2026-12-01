@@ -16,23 +16,19 @@ enum SearchMode: String, Codable, CaseIterable, Sendable {
 
 enum SearchModeStore {
     private static let storageKey = "chatmiceSearchModes"
-    private static let lock = NSLock()
 
     static func mode(for chatID: UUID) -> SearchMode {
-        lock.withLock {
-            let modes = load()
-            guard let rawValue = modes[chatID.uuidString] else { return .off }
-            return SearchMode(rawValue: rawValue) ?? .off
-        }
+        let modes = load()
+        guard let rawValue = modes[chatID.uuidString] else { return .off }
+        return SearchMode(rawValue: rawValue) ?? .off
     }
 
+    @MainActor
     static func setMode(_ mode: SearchMode, for chatID: UUID) {
-        lock.withLock {
-            var modes = load()
-            modes[chatID.uuidString] = mode.rawValue
-            guard let data = try? JSONEncoder().encode(modes) else { return }
-            UserDefaults.standard.set(data, forKey: storageKey)
-        }
+        var modes = load()
+        modes[chatID.uuidString] = mode.rawValue
+        guard let data = try? JSONEncoder().encode(modes) else { return }
+        UserDefaults.standard.set(data, forKey: storageKey)
     }
 
     private static func load() -> [String: String] {
