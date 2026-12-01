@@ -6,6 +6,15 @@
         <description>Release updates for Chatmice.</description>
         <language>en</language>
         <item>
+            <title>1.2.2</title>
+            <pubDate>Tue, 01 Dec 2026 09:19:22 +0000</pubDate>
+            <link>https://github.com/xeric/Chatmice/releases/tag/v1.2.2</link>
+            <sparkle:version>18</sparkle:version>
+            <sparkle:shortVersionString>1.2.2</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+            <enclosure url="https://github.com/xeric/Chatmice/releases/download/v1.2.2/Chatmice-1.2.2.zip" length="16359497" type="application/octet-stream" sparkle:edSignature="w9llCVRatg/jcsLd9vjFFaJNkTGjDfYlbhteFRf9b59z5am6SdMC69mALSD1YdYJLNsaMT9VAyMA9Bb+47saCA=="/>
+        </item>
+        <item>
             <title>1.2.1</title>
             <pubDate>Thu, 26 Nov 2026 08:47:10 +0000</pubDate>
             <link>https://github.com/xeric/Chatmice/releases/tag/v1.2.1</link>
