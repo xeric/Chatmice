@@ -1,7 +1,9 @@
 import AppKit
+import Combine
 import CoreData
 import SwiftUI
 import XCTest
+import Vision
 @testable import Chatmice
 
 @MainActor
@@ -11,6 +13,210 @@ final class SidebarConversationTests: XCTestCase {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(secondsFromGMT: 0)!
         return calendar
+    }
+
+    func testMountedTemporarySidebarUpdatesAutomaticAndManualTitlesWithoutReselection() async throws {
+        try await exerciseMountedTemporarySidebar(saveChatBeforeMounting: true)
+    }
+
+    func testMountedUnsavedTemporarySidebarUpdatesTitlesAcrossFirstMessageSave() async throws {
+        try await exerciseMountedTemporarySidebar(saveChatBeforeMounting: false)
+    }
+
+    func testMountedRowUpdatesGeneratedTitleWithUnchangedStalePresentation() async throws {
+        let environment = ProcessInfo.processInfo.environment
+        guard let home = environment["SIDEBAR_TEST_HOME"], let bundleID = environment["SIDEBAR_TEST_BUNDLE_ID"] else {
+            throw XCTSkip("Mounted stale-presentation regression requires an isolated app bundle and HOME")
+        }
+        XCTAssertEqual(FileManager.default.homeDirectoryForCurrentUser.path, home)
+        XCTAssertEqual(Bundle.main.bundleIdentifier, bundleID)
+        let fixture = try Fixture()
+        let workspace = fixture.workspace(temporary: true)
+        let chat = fixture.chat(workspace, name: "", date: Date())
+        let message = fixture.message()
+        message.chat = chat
+        message.id = 1
+        message.sequence = 1
+        message.own = true
+        message.kind = MessageKind.message.rawValue
+        message.body = "Hello!"
+        message.timestamp = Date()
+        try fixture.context.save()
+        let stalePresentation = SidebarConversationPresentation(chatName: "", personaColor: nil,
+            personaSymbolName: nil, personaOverlaySymbolName: nil, timestamp: Date(), preview: "Hello!")
+        // Deliberately retain this one prepared snapshot. This is a row-boundary regression,
+        // separate from the real-workspace tests that exercise normal cache notification delivery.
+        let host = NSHostingView(rootView: ScrollView {
+            VStack(alignment: .leading, spacing: 5) {
+                Text(workspace.name).font(.caption)
+                ChatListRow(chat: chat, presentation: stalePresentation, showsAttentionIndicator: false,
+                            activitySnapshot: nil, selectedChat: .constant(chat), viewContext: fixture.context, searchText: "")
+            }.padding(10)
+        })
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 320, height: 160),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.animationBehavior = .none
+        window.title = "Mounted stale prepared-title regression"
+        window.contentView = host
+        window.orderFrontRegardless()
+        defer { window.contentView = nil; window.close() }
+        try await awaitCondition { self.findScrollView(host) != nil }
+        let sidebar = try XCTUnwrap(findScrollView(host))
+        try await assertRenderedSidebarTitle("Untitled", absent: nil, in: sidebar,
+                                             name: "Stale snapshot — mounted before generation")
+        let provider = MountedSidebarTitleService()
+        let manager = MessageManager(apiService: provider, viewContext: fixture.context)
+        manager.generateChatNameIfNeeded(chat: chat)
+        try await awaitCondition { provider.requests.count == 1 }
+        provider.finish("👋 Friendly Greeting")
+        try await awaitCondition { chat.name == "👋 Friendly Greeting" }
+        try await assertRenderedSidebarTitle("Friendly Greeting", absent: "Untitled", in: sidebar,
+                                             name: "Stale snapshot — generated title without replacing the row")
+    }
+
+    private func exerciseMountedTemporarySidebar(saveChatBeforeMounting: Bool) async throws {
+        let environment = ProcessInfo.processInfo.environment
+        guard let home = environment["SIDEBAR_TEST_HOME"], let bundleID = environment["SIDEBAR_TEST_BUNDLE_ID"] else {
+            throw XCTSkip("Mounted title regression requires an isolated app bundle and HOME")
+        }
+        XCTAssertEqual(FileManager.default.homeDirectoryForCurrentUser.path, home)
+        XCTAssertEqual(Bundle.main.bundleIdentifier, bundleID)
+        let fixture = try Fixture()
+        let workspace = fixture.workspace(temporary: true)
+        workspace.id = WorkspaceManager.temporaryWorkspaceID
+        let service = APIServiceEntity(context: fixture.context)
+        service.id = UUID()
+        service.name = "Isolated greeting provider"
+        service.type = "chatgpt"
+        service.url = URL(string: "https://sidebar-title-fixture.invalid")!
+        service.model = "test"
+        service.contextSize = 10
+        service.useStreamResponse = false
+        service.generateChatNames = true
+        try fixture.context.save()
+        let chat = fixture.chat(workspace, name: "", date: Date())
+        chat.apiService = service
+        if saveChatBeforeMounting { try fixture.context.save() }
+        XCTAssertEqual(chat.objectID.isTemporaryID, !saveChatBeforeMounting)
+
+        let provider = MountedSidebarTitleService()
+        let model = ChatViewModel(chat: chat, viewContext: fixture.context,
+                                  messageManager: MessageManager(apiService: provider, viewContext: fixture.context))
+        let logic = ChatLogicHandler(viewContext: fixture.context, chat: chat, chatViewModel: model)
+        let state = StructuralState()
+        state.selectedChat = chat
+        let host = NSHostingView(rootView: MountedTitleRoot(state: state)
+            .environment(\.managedObjectContext, fixture.context).environmentObject(ChatActivityStore.shared))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 420),
+                              styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.animationBehavior = .none
+        window.title = "Mounted temporary-chat title regression"
+        window.contentView = host
+        window.orderFrontRegardless()
+        defer { window.contentView = nil; window.close(); ChatActivityStore.shared.clear(chat.id) }
+        try await awaitCondition { self.findScrollView(host) != nil && state.presentation.queries[workspace.id]?.totalCount == 1 }
+        let scroll = try XCTUnwrap(findScrollView(host))
+        let query = try XCTUnwrap(state.presentation.queries[workspace.id])
+        XCTAssertTrue(state.presentation.expandedWorkspaceIDs.contains(workspace.id))
+        let phase = saveChatBeforeMounting ? "saved" : "unsaved"
+        try await assertRenderedSidebarTitle("Untitled", absent: nil, in: scroll, name: "\(phase) — before normal messaging")
+        var selectionChanges = 0
+        let selectionObservation = state.$selectedChat.dropFirst().sink { _ in selectionChanges += 1 }
+        defer { selectionObservation.cancel() }
+
+        // The real normal-message completion path requests the automatic title. The provider is
+        // controlled, but no sidebar query, prepared presentation, or mounted view is replaced.
+        logic.sendMessage(messageText: "Hello!", attachedImages: [], attachedFiles: [])
+        try await awaitCondition { provider.requests.count == 1 }
+        provider.finish("Hello! How can I help you today?")
+        try await awaitCondition { provider.requests.count == 2 }
+        XCTAssertEqual(provider.requests[1][1]["content"], "Hello!")
+        try await assertRenderedSidebarTitle("Untitled", absent: nil, in: scroll, name: "\(phase) — automatic title pending")
+        // A title response arrives after ordinary message rendering, not in the same update burst.
+        try await Task.sleep(for: .milliseconds(250))
+        provider.finish("👋 Friendly Greeting")
+        try await assertRenderedSidebarTitle("Friendly Greeting", absent: "Untitled", in: scroll,
+                                             name: "\(phase) — automatic title after normal messaging")
+        XCTAssertNil(logic.currentError)
+        XCTAssertEqual(chat.name, "👋 Friendly Greeting")
+        XCTAssertFalse(chat.objectID.isTemporaryID)
+
+        model.regenerateChatName()
+        try await awaitCondition { provider.requests.count == 3 }
+        provider.finish("Warm Welcome")
+        try await assertRenderedSidebarTitle("Warm Welcome", absent: "Friendly Greeting", in: scroll,
+                                             name: "\(phase) — manual regenerated title")
+        XCTAssertFalse(model.isRegeneratingChatName)
+        XCTAssertNil(model.chatNameGenerationError)
+
+        chat.name = "Edited Greeting"
+        try fixture.context.save()
+        try await assertRenderedSidebarTitle("Edited Greeting", absent: "Warm Welcome", in: scroll,
+                                             name: "\(phase) — manually renamed title")
+        XCTAssertTrue(state.selectedChat === chat)
+        XCTAssertEqual(selectionChanges, 0, "Title synchronization must not need a selection change")
+        XCTAssertTrue(state.presentation.queries[workspace.id] === query, "The mounted workspace query must not need rebuilding")
+        XCTAssertTrue(window.contentView === host)
+        let reader = NSManagedObjectContext(concurrencyType: .mainQueueConcurrencyType)
+        reader.persistentStoreCoordinator = fixture.context.persistentStoreCoordinator
+        XCTAssertEqual((try reader.existingObject(with: chat.objectID) as? ChatEntity)?.name, "Edited Greeting")
+    }
+
+    private func assertRenderedSidebarTitle(_ title: String, absent previous: String?, in sidebar: NSView, name: String) async throws {
+        func capture() throws -> (text: String, png: Data) {
+            sidebar.layoutSubtreeIfNeeded()
+            let bitmap = try XCTUnwrap(sidebar.bitmapImageRepForCachingDisplay(in: sidebar.bounds))
+            sidebar.cacheDisplay(in: sidebar.bounds, to: bitmap)
+            let capturedImage = try XCTUnwrap(bitmap.cgImage)
+            // AppKit's cached display preserves alpha. Include the actual native window
+            // background, otherwise dark workspace-header glyphs disappear during OCR.
+            let canvas = try XCTUnwrap(CGContext(data: nil, width: capturedImage.width, height: capturedImage.height,
+                bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            let bounds = CGRect(x: 0, y: 0, width: CGFloat(capturedImage.width), height: CGFloat(capturedImage.height))
+            canvas.setFillColor(try XCTUnwrap(sidebar.window).backgroundColor.cgColor)
+            canvas.fill(bounds)
+            canvas.draw(capturedImage, in: bounds)
+            let image = try XCTUnwrap(canvas.makeImage())
+            let request = VNRecognizeTextRequest()
+            request.recognitionLevel = .accurate
+            request.recognitionLanguages = ["en-US"]
+            request.usesLanguageCorrection = false
+            try VNImageRequestHandler(cgImage: image).perform([request])
+            let text = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
+            return (text, try XCTUnwrap(NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])))
+        }
+        let deadline = ContinuousClock.now.advanced(by: .seconds(3))
+        var screenshot = try capture()
+        func matches() -> Bool {
+            screenshot.text.contains("Temporary Chats") && screenshot.text.contains(title)
+                && (previous.map { !screenshot.text.contains($0) } ?? true)
+        }
+        while !matches(), ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(25))
+            screenshot = try capture()
+        }
+        let attachment = XCTAttachment(data: screenshot.png, uniformTypeIdentifier: "public.png")
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        print("SIDEBAR_TITLE_RENDERED \(name): \(screenshot.text.replacingOccurrences(of: "\n", with: " | "))")
+        XCTAssertTrue(screenshot.text.contains("Temporary Chats"), "The capture must include the real mounted temporary workspace")
+        XCTAssertTrue(screenshot.text.contains(title), "The native sidebar pixels must render \(title); recognized: \(screenshot.text)")
+        if let previous { XCTAssertFalse(screenshot.text.contains(previous), "The old title must disappear from the already-mounted sidebar") }
+    }
+
+    private struct MountedTitleRoot: View {
+        @ObservedObject var state: StructuralState
+        var body: some View {
+            NavigationSplitView {
+                ChatListView(selectedChat: $state.selectedChat, searchText: $state.search, onNewChat: { _ in },
+                             isVisible: state.visible, presentation: state.presentation)
+                    .navigationSplitViewColumnWidth(min: 320, ideal: 320, max: 320)
+            } detail: { Text("Owned temporary sidebar title fixture").frame(minWidth: 400) }
+        }
     }
 
     func testContinuousNativeWheelScrollingKeepsRealSidebarResponsive() async throws {
@@ -576,9 +782,11 @@ final class SidebarConversationTests: XCTestCase {
         let data = store(workspace, fixture)
         data.configure(search: "")
         var selectedChat: ChatEntity?
-        func cell(_ chat: ChatEntity, _ presentation: SidebarConversationPresentation) -> MessageCell {
+        func cell(_ chat: ChatEntity, _ presentation: SidebarConversationPresentation,
+                  isRegeneratingChatName: Bool = false) -> MessageCell {
             MessageCell(chatObjectID: chat.objectID, presentation: presentation,
                 showsAttentionIndicator: false, activitySnapshot: nil,
+                isRegeneratingChatName: isRegeneratingChatName,
                 isActive: selectedChat?.objectID == chat.objectID, searchText: "",
                 onSelect: { selectedChat = chat })
         }
@@ -595,6 +803,9 @@ final class SidebarConversationTests: XCTestCase {
         let dated = try XCTUnwrap(data.presentation(for: first))
         XCTAssertNotEqual(cell(first, renamed), cell(first, dated), "Current timestamps must not be retained as local State")
         let inactive = cell(first, dated)
+        let generating = cell(first, dated, isRegeneratingChatName: true)
+        XCTAssertNotEqual(inactive, generating, "Starting name generation must reveal the spinner through the Equatable leaf")
+        XCTAssertNotEqual(generating, cell(first, dated), "Finishing name generation must remove the spinner through the Equatable leaf")
         selectedChat = first
         XCTAssertNotEqual(inactive, cell(first, dated), "Selection comparison must use captured scalar values")
         selectedChat = nil
@@ -1004,6 +1215,27 @@ final class SidebarConversationTests: XCTestCase {
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
+    }
+
+    private final class MountedSidebarTitleService: APIService {
+        let name = "Mounted sidebar greeting provider"
+        let baseURL = URL(string: "https://sidebar-title-fixture.invalid")!
+        private(set) var requests: [[[String: String]]] = []
+        private var completion: ((Result<String, APIError>) -> Void)?
+        func sendMessage(_ messages: [[String: String]], temperature: Float,
+                         completion: @escaping (Result<String, APIError>) -> Void) {
+            requests.append(messages)
+            self.completion = completion
+        }
+        func finish(_ response: String) {
+            let callback = completion
+            completion = nil
+            callback?(.success(response))
+        }
+        func sendMessageStream(_ messages: [[String: String]], temperature: Float) async throws
+            -> AsyncThrowingStream<String, Error> {
+            throw APIError.invalidResponse
+        }
     }
 
     private final class Fixture {

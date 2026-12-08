@@ -52,6 +52,9 @@ For subsequent updates, choose **Chatmice → Check for Updates…** or download
 Cloud providers generally require their own API account and billing; a consumer chat subscription
 does not necessarily include API access. Chatmice does not supply model credits.
 **Test Connection** is optional and may send billable model/capability requests.
+Gemini audio and vision tests send inline media in the same format as chat attachments and verify
+the final answer, excluding thought summaries. After upgrading, rerun **Test Models** to refresh
+previous results; manual capability overrides remain unchanged.
 
 Supported choices include OpenAI, Anthropic, Google Gemini, xAI, DeepSeek, OpenRouter,
 and custom OpenAI-compatible services. Match the wire protocol to the endpoint—not just the model name.

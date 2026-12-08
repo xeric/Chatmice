@@ -13,6 +13,7 @@ struct SidebarConversationPresentation: Equatable {
     static let untitledName = "Untitled"
     static let untitledColor = "#007AFF"
     static let untitledSymbol = "bubble.left.fill"
+    fileprivate let chatName: String
 
     let title: String
     let color: String?
@@ -33,6 +34,7 @@ struct SidebarConversationPresentation: Equatable {
         isImagePreview: Bool = false,
         isPinned: Bool = false
     ) {
+        self.chatName = chatName
         self.timestamp = timestamp
         self.preview = preview
         self.isImagePreview = isImagePreview
@@ -57,7 +59,7 @@ struct SidebarConversationPresentation: Equatable {
 }
 
 struct ChatListRow: View {
-    let chat: ChatEntity
+    @ObservedObject var chat: ChatEntity
     let presentation: SidebarConversationPresentation
     let showsAttentionIndicator: Bool
     let activitySnapshot: ChatActivitySnapshot?
@@ -75,7 +77,7 @@ struct ChatListRow: View {
         viewContext: NSManagedObjectContext,
         searchText: String
     ) {
-        self.chat = chat
+        self._chat = ObservedObject(wrappedValue: chat)
         self.presentation = presentation
         self.showsAttentionIndicator = showsAttentionIndicator
         self.activitySnapshot = activitySnapshot
@@ -87,13 +89,29 @@ struct ChatListRow: View {
         )
     }
 
+    private var currentPresentation: SidebarConversationPresentation {
+        guard presentation.chatName != chat.name else { return presentation }
+        return SidebarConversationPresentation(
+            chatName: chat.name,
+            personaColor: chat.persona?.color,
+            personaSymbolName: chat.persona?.symbolName,
+            personaOverlaySymbolName: chat.persona?.symbolOverlayName,
+            timestamp: presentation.timestamp,
+            preview: presentation.preview,
+            isImagePreview: presentation.isImagePreview,
+            isPinned: chat.isPinned
+        )
+    }
+
 
     var body: some View {
-        MessageCell(
+        let presentation = currentPresentation
+        return MessageCell(
             chatObjectID: chat.objectID,
             presentation: presentation,
             showsAttentionIndicator: showsAttentionIndicator,
             activitySnapshot: activitySnapshot,
+            isRegeneratingChatName: chatViewModel.isRegeneratingChatName,
             isActive: selectedChat?.objectID == chat.objectID,
             searchText: searchText,
             onSelect: { selectedChat = chat }
@@ -118,6 +136,7 @@ struct ChatListRow: View {
                     Label("Regenerate Name", systemImage: "arrow.clockwise")
                 }
                 .keyboardShortcut("r", modifiers: [.command])
+                .disabled(chatViewModel.isRegeneratingChatName)
             }
             Button(action: { clearChat(chat) }) {
                 Label("Clear Chat", systemImage: "eraser")
@@ -128,6 +147,18 @@ struct ChatListRow: View {
                 Label("Delete", systemImage: "trash")
             }
             .keyboardShortcut(.delete, modifiers: [.command])
+        }
+        .alert("Unable to Generate Name", isPresented: Binding(
+            get: { chatViewModel.chatNameGenerationError != nil },
+            set: { if !$0 { chatViewModel.chatNameGenerationError = nil } }
+        )) {
+            Button("OK", role: .cancel) {
+                chatViewModel.chatNameGenerationError = nil
+            }
+        } message: {
+            if let error = chatViewModel.chatNameGenerationError {
+                Text(error)
+            }
         }
     }
 

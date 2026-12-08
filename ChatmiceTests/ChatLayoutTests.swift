@@ -2007,12 +2007,12 @@ extension ChatLayoutTests {
             return NSError(domain: "ScrollbarRuntime", code: 1, userInfo: [NSLocalizedDescriptionKey: message])
         }
         let deadline = ProcessInfo.processInfo.systemUptime + 3
+        window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         while !NSApp.isActive && ProcessInfo.processInfo.systemUptime < deadline {
             try await Task.sleep(for: .milliseconds(20))
         }
         guard NSApp.isActive else { throw failure("application barrier") }
-        window.makeKeyAndOrderFront(nil)
         while !window.isKeyWindow && ProcessInfo.processInfo.systemUptime < deadline {
             try await Task.sleep(for: .milliseconds(20))
         }

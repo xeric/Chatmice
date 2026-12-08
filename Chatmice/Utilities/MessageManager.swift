@@ -363,57 +363,105 @@ class MessageManager: ObservableObject {
         }
     }
 
-    func generateChatNameIfNeeded(chat: ChatEntity, force: Bool = false) {
-        if apiService is OpenAIImagesHandler {
-            // A title prompt must never trigger another paid image generation.
-            guard force || chat.name.isEmpty else { return }
-            chat.name = String((chat.messagesArray.first(where: { $0.own })?.body ?? "").prefix(80))
-            viewContext.saveWithRetry(attempts: 3)
-            return
-        }
-        guard force || chat.name == "", !chat.messagesArray.isEmpty else {
-            #if DEBUG
-                print("Chat name not needed, skipping generation")
-            #endif
-            return
-        }
-
-        let firstUserMessage = chat.messagesArray.first(where: { $0.own })?.body ?? ""
-        let titleSource = String(firstUserMessage.prefix(4_000))
-        let requestMessages: [[String: String]] = [
-            ["role": "system", "content": chat.systemMessage],
-            ["role": "user", "content": titleSource],
-            ["role": "user", "content": AppConstants.chatGptGenerateChatInstruction],
-        ]
-        let personaTemperature = (chat.persona?.temperature ?? AppConstants.defaultTemperatureForChat)
-            .roundedToOneDecimal()
-
-        apiService.sendMessage(requestMessages, temperature: personaTemperature) {
-            [weak self] result in
-            guard let self = self else { return }
-
-            switch result {
-            case .success(let messageBody):
-                let chatName = self.sanitizeChatName(messageBody)
-                chat.name = chatName
-                self.viewContext.saveWithRetry(attempts: 3)
-            case .failure(let error):
-                print("Error generating chat name: \(error)")
+    func generateChatNameIfNeeded(
+        chat: ChatEntity,
+        force: Bool = false,
+        completion: @escaping (Result<Void, Error>) -> Void = { _ in }
+    ) {
+        viewContext.perform {
+            guard force || chat.name.isEmpty else {
+                completion(.success(()))
+                return
+            }
+            do {
+                guard let firstUserMessage = try self.firstChatNameSource(in: chat),
+                      !firstUserMessage.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                    throw ChatNameGenerationError.noUserMessage
+                }
+                if self.apiService is OpenAIImagesHandler {
+                    // A title prompt must never trigger another paid image generation.
+                    try self.persistChatName(String(firstUserMessage.body.prefix(80)), in: chat)
+                    completion(.success(()))
+                    return
+                }
+                let requestMessages: [[String: String]] = [
+                    ["role": "system", "content": chat.systemMessage],
+                    ["role": "user", "content": String(firstUserMessage.body.prefix(4_000))],
+                    ["role": "user", "content": AppConstants.chatGptGenerateChatInstruction],
+                ]
+                let temperature = (chat.persona?.temperature ?? AppConstants.defaultTemperatureForChat)
+                    .roundedToOneDecimal()
+                self.apiService.sendMessage(requestMessages, temperature: temperature) { result in
+                    self.viewContext.perform {
+                        do {
+                            let chatName = self.sanitizeChatName(try result.get())
+                            guard !chatName.isEmpty else { throw APIError.invalidResponse }
+                            try self.persistChatName(chatName, in: chat)
+                            completion(.success(()))
+                        } catch {
+                            completion(.failure(error))
+                        }
+                    }
+                }
+            } catch {
+                completion(.failure(error))
             }
         }
     }
 
+    private func firstChatNameSource(in chat: ChatEntity) throws -> MessageEntity? {
+        // Unsaved history may only have MessageEntity.chat set: the model's
+        // inverse relationship does not populate chat.messages until a fetch.
+        if chat.objectID.isTemporaryID {
+            let descriptors = chat.messageSortDescriptors
+            return viewContext.insertedObjects.lazy.compactMap { $0 as? MessageEntity }
+                .filter { ($0.chat == chat || chat.messages?.contains($0) == true) && $0.own && $0.messageKind == .message }
+                .min { lhs, rhs in
+                    for descriptor in descriptors {
+                        let order = descriptor.compare(lhs, to: rhs)
+                        if order != .orderedSame { return order == .orderedAscending }
+                    }
+                    return lhs.id < rhs.id
+                }
+        }
+        let request = NSFetchRequest<MessageEntity>(entityName: "MessageEntity")
+        request.predicate = NSPredicate(
+            format: "chat == %@ AND own == YES AND kind == %@", chat, MessageKind.message.rawValue
+        )
+        request.sortDescriptors = chat.messageSortDescriptors
+        request.fetchLimit = 1
+        return try viewContext.fetch(request).first
+    }
+
+    private func persistChatName(_ name: String, in chat: ChatEntity) throws {
+        guard !chat.isDeleted else { throw CancellationError() }
+        let previousName = chat.name
+        chat.name = name
+        do {
+            try viewContext.save()
+        } catch {
+            // Do not roll back unrelated edits or report a retry after losing the new title.
+            chat.name = previousName
+            throw error
+        }
+    }
+
     private func sanitizeChatName(_ rawName: String) -> String {
-        if let range = rawName.range(of: "**(.+?)**", options: .regularExpression) {
+        if let range = rawName.range(of: #"\*\*(.+?)\*\*"#, options: .regularExpression) {
             return String(rawName[range]).trimmingCharacters(in: CharacterSet(charactersIn: "*"))
+                .trimmingCharacters(in: .whitespacesAndNewlines)
         }
+        return rawName.components(separatedBy: .newlines)
+            .last(where: { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    }
 
-        let lines = rawName.components(separatedBy: .newlines)
-        if let lastNonEmptyLine = lines.last(where: { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
-            return lastNonEmptyLine.trimmingCharacters(in: .whitespacesAndNewlines)
+    private enum ChatNameGenerationError: LocalizedError {
+        case noUserMessage
+
+        var errorDescription: String? {
+            "Send a message in this chat before regenerating its name."
         }
-
-        return rawName.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     func testAPI(model: String, completion: @escaping (Result<Void, Error>) -> Void) {

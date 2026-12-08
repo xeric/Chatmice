@@ -233,7 +233,10 @@ final class OpenAIImagesTests: XCTestCase {
             manager.sendMessageStream("Draw another square", in: chat, contextSize: 20) { continuation.resume(returning: $0) }
         }
         try streamed.get()
-        manager.generateChatNameIfNeeded(chat: chat)
+        let titled: Result<Void, Error> = await withCheckedContinuation { continuation in
+            manager.generateChatNameIfNeeded(chat: chat) { continuation.resume(returning: $0) }
+        }
+        try titled.get()
         XCTAssertEqual(chat.name, "Draw a local square")
         XCTAssertEqual(fixture.capture.requests.count, 2, "Titles and compaction must not generate images")
         XCTAssertEqual(chat.messagesArray.filter { !$0.own }.count, 2)

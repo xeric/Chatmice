@@ -15,6 +15,7 @@ struct MessageCell: View, Equatable {
         lhs.presentation == rhs.presentation &&
         lhs.showsAttentionIndicator == rhs.showsAttentionIndicator &&
         lhs.activitySnapshot == rhs.activitySnapshot &&
+        lhs.isRegeneratingChatName == rhs.isRegeneratingChatName &&
         lhs.isActive == rhs.isActive &&
         lhs.searchText == rhs.searchText
     }
@@ -23,6 +24,7 @@ struct MessageCell: View, Equatable {
     let presentation: SidebarConversationPresentation
     let showsAttentionIndicator: Bool
     let activitySnapshot: ChatActivitySnapshot?
+    let isRegeneratingChatName: Bool
     let isActive: Bool
     let searchText: String
     let onSelect: () -> Void
@@ -43,11 +45,20 @@ struct MessageCell: View, Equatable {
 
                 VStack(alignment: .leading, spacing: 4) {
 
-                    if !presentation.title.isEmpty {
-                        HighlightedText(presentation.title, highlight: searchText, elementType: "chatlist")
-                            .font(.headline)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
+                    HStack(spacing: 6) {
+                        if !presentation.title.isEmpty {
+                            HighlightedText(presentation.title, highlight: searchText, elementType: "chatlist")
+                                .font(.headline)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                        }
+                        if isRegeneratingChatName {
+                            ProgressView()
+                                .controlSize(.mini)
+                                .scaleEffect(0.62)
+                                .frame(width: 10, height: 10)
+                                .accessibilityLabel("Generating conversation name")
+                        }
                     }
 
                     if !presentation.preview.isEmpty {
@@ -125,6 +136,24 @@ struct MessageCell_Previews: PreviewProvider {
                 isActive: false,
                 isPinned: false
             )
+
+            previewCell(
+                name: "Generating Name",
+                message: "The conversation remains available while naming",
+                showsAttentionIndicator: false,
+                isActive: false,
+                isPinned: false,
+                isRegeneratingChatName: true
+            )
+
+            previewCell(
+                name: "Selected Conversation With a Long Title",
+                message: "Generating a new name",
+                showsAttentionIndicator: false,
+                isActive: true,
+                isPinned: true,
+                isRegeneratingChatName: true
+            )
         }
         .previewLayout(.fixed(width: 300, height: 100))
     }
@@ -134,7 +163,8 @@ struct MessageCell_Previews: PreviewProvider {
         message: String,
         showsAttentionIndicator: Bool,
         isActive: Bool,
-        isPinned: Bool
+        isPinned: Bool,
+        isRegeneratingChatName: Bool = false
     ) -> some View {
         let chat = createPreviewChat(name: name, isPinned: isPinned)
         return MessageCell(
@@ -147,6 +177,7 @@ struct MessageCell_Previews: PreviewProvider {
             ),
             showsAttentionIndicator: showsAttentionIndicator,
             activitySnapshot: nil,
+            isRegeneratingChatName: isRegeneratingChatName,
             isActive: isActive,
             searchText: "",
             onSelect: {}

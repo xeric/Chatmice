@@ -43,6 +43,8 @@ class ChatViewModel: NSObject, ObservableObject, NSFetchedResultsControllerDeleg
         return nil
     }
     @Published var messages: NSSet?
+    @Published private(set) var isRegeneratingChatName = false
+    @Published var chatNameGenerationError: String?
     private let chat: ChatEntity
     private let viewContext: NSManagedObjectContext
     private var serviceChangesCancellable: AnyCancellable?
@@ -67,10 +69,12 @@ class ChatViewModel: NSObject, ObservableObject, NSFetchedResultsControllerDeleg
     private var searchDebounceTimer: Timer?
     private var isApplyingServiceChanges = false
 
-    init(chat: ChatEntity, viewContext: NSManagedObjectContext, loadsMessages: Bool = true) {
+    init(chat: ChatEntity, viewContext: NSManagedObjectContext, loadsMessages: Bool = true, messageManager: MessageManager? = nil) {
         self.chat = chat
         self.messages = loadsMessages ? chat.messages : nil
         self.viewContext = viewContext
+        self._messageManager = messageManager
+        self.messageManagerWorkspacePath = chat.workspace?.path
 
         let fetchRequest: NSFetchRequest<MessageEntity> = MessageEntity.fetchRequest() as! NSFetchRequest<MessageEntity>
         fetchRequest.predicate = NSPredicate(format: "chat == %@", chat)
@@ -304,7 +308,21 @@ class ChatViewModel: NSObject, ObservableObject, NSFetchedResultsControllerDeleg
     }
     
     func regenerateChatName() {
-        messageManager.generateChatNameIfNeeded(chat: chat, force: true)
+        guard !isRegeneratingChatName else { return }
+        chatNameGenerationError = nil
+        guard _messageManager != nil || (canSendMessage && chat.apiService?.url != nil) else {
+            chatNameGenerationError = "Configure an API service and model before regenerating the chat name."
+            return
+        }
+        isRegeneratingChatName = true
+        messageManager.generateChatNameIfNeeded(chat: chat, force: true) { [weak self] result in
+            guard let self else { return }
+            self.isRegeneratingChatName = false
+            if case .failure(let error) = result {
+                self.chatNameGenerationError = error.localizedDescription
+                AppLogger.shared.error("chat.title.failed chat=\(self.chat.id.uuidString) error=\(error.localizedDescription)")
+            }
+        }
     }
 
     // MARK: - Search Logic

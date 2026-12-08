@@ -463,7 +463,7 @@ enum ModelCapabilityProbe {
         case reasoning
     }
 
-    private static let pixelPNGBase64 = "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAfElEQVR4nNXOQREAMAjAsK7+PTMRPLhGQd7QJnESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ES53Vg6wNShQF/fRSLfgAAAABJRU5ErkJggg=="
+    private static let pixelPNGBase64 = "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAfElEQVR4nNXOQREAMAjAsK7+PTMRPLhGQd7QJnESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ES53Vg6wNShQF/fRSLfgAAAABJRU5ErkJggg=="
     private static let visionPrompt =
         "What is the only color in this image? Reply with exactly one lowercase color word."
     private static let audioPrompt =
@@ -697,12 +697,12 @@ enum ModelCapabilityProbe {
         var parts: [[String: Any]] = [["text": "Reply with OK."]]
         if kind == .audio {
             parts = [
-                ["inline_data": ["mime_type": "audio/wav", "data": twoBeepWAVBase64]],
+                ["inlineData": ["mimeType": "audio/wav", "data": twoBeepWAVBase64]],
                 ["text": audioPrompt]
             ]
         } else if kind == .vision {
             parts = [
-                ["inline_data": ["mime_type": "image/png", "data": pixelPNGBase64]],
+                ["inlineData": ["mimeType": "image/png", "data": pixelPNGBase64]],
                 ["text": visionPrompt]
             ]
         }
@@ -794,7 +794,9 @@ enum ModelCapabilityProbe {
         case "gemini":
             let candidates = root["candidates"] as? [[String: Any]]
             let content = candidates?.first?["content"] as? [String: Any]
-            return (content?["parts"] as? [[String: Any]])?.compactMap { $0["text"] as? String }.joined()
+            return (content?["parts"] as? [[String: Any]])?
+                .filter { $0["thought"] as? Bool != true }
+                .compactMap { $0["text"] as? String }.joined()
         case "openai-responses":
             let output = root["output"] as? [[String: Any]]
             let content = output?.flatMap { $0["content"] as? [[String: Any]] ?? [] }

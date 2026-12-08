@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		B8F100032026120100000003 /* ZIPFoundation in Frameworks */ = {isa = PBXBuildFile; productRef = B8F100012026120100000001 /* ZIPFoundation */; };
 		B8F100042026120100000004 /* SkillImportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B8F100052026120100000005 /* SkillImportTests.swift */; };
+        A61208012026120800000001 /* ChatNameGenerationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A61208022026120800000002 /* ChatNameGenerationTests.swift */; };
 		C4A700022026101100000002 /* Workspace.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4A700012026101100000001 /* Workspace.swift */; };
 		C4A700042026101100000004 /* WorkspaceCreationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4A700032026101100000003 /* WorkspaceCreationView.swift */; };
 		C4A700062026101100000006 /* WorkspaceMentionSuggestions.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4A700052026101100000005 /* WorkspaceMentionSuggestions.swift */; };
@@ -202,6 +203,7 @@
 		C4A700152026102700000015 /* MCPOAuthDiscoveryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPOAuthDiscoveryTests.swift; sourceTree = "<group>"; };
 		A17C71022026102400000002 /* ChatActivityStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatActivityStoreTests.swift; sourceTree = "<group>"; };
 		B8F100052026120100000005 /* SkillImportTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SkillImportTests.swift; sourceTree = "<group>"; };
+        A61208022026120800000002 /* ChatNameGenerationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatNameGenerationTests.swift; sourceTree = "<group>"; };
 		A17C71042026102400000004 /* PersistenceControllerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersistenceControllerTests.swift; sourceTree = "<group>"; };
 		C4A7000D202610130000000D /* WorkspaceReferenceInputTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceReferenceInputTests.swift; sourceTree = "<group>"; };
 		C4A7000F202610130000000F /* WorkspaceFileBrowser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceFileBrowser.swift; sourceTree = "<group>"; };
@@ -651,6 +653,7 @@
 			isa = PBXGroup;
 			children = (
 				B8F100052026120100000005 /* SkillImportTests.swift */,
+                A61208022026120800000002 /* ChatNameGenerationTests.swift */,
 				16D75E6599084CC8A6C8587C /* APIServiceTemplateProviderTests.swift */,
 				C4A700072026101200000007 /* WorkspaceTests.swift */,
 				A611B1042026111000000004 /* SidebarConversationTests.swift */,
@@ -1002,6 +1005,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				B8F100042026120100000004 /* SkillImportTests.swift in Sources */,
+                A61208012026120800000001 /* ChatNameGenerationTests.swift in Sources */,
 				0E7C2F2B3A4D4E5F9B8C7D6E /* MessageCellTests.swift in Sources */,
 				C4A700082026101200000008 /* WorkspaceTests.swift in Sources */,
 				A611B1032026111000000003 /* SidebarConversationTests.swift in Sources */,
@@ -1176,7 +1180,7 @@
 				CODE_SIGN_IDENTITY = "Apple Development";
 				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 18;
+				CURRENT_PROJECT_VERSION = 19;
 				DEVELOPMENT_TEAM = KJ5KHP7B96;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_PREVIEWS = YES;
@@ -1198,7 +1202,7 @@
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
-				MARKETING_VERSION = 1.2.2;
+				MARKETING_VERSION = 1.2.3;
 				ONLY_ACTIVE_ARCH = YES;
 				PRODUCT_BUNDLE_IDENTIFIER = xeric.com.chatmice;
 				PRODUCT_NAME = Chatmice;
@@ -1222,7 +1226,7 @@
 				CODE_SIGN_IDENTITY = "Developer ID Application";
 				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "Developer ID Application";
 				CODE_SIGN_STYLE = Manual;
-				CURRENT_PROJECT_VERSION = 18;
+				CURRENT_PROJECT_VERSION = 19;
 				DEVELOPMENT_TEAM = KJ5KHP7B96;
 				ENABLE_HARDENED_RUNTIME = YES;
 				MOMC_NO_INVERSE_RELATIONSHIP_WARNINGS = YES;
@@ -1246,7 +1250,7 @@
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
-				MARKETING_VERSION = 1.2.2;
+				MARKETING_VERSION = 1.2.3;
 				ONLY_ACTIVE_ARCH = NO;
 				PRODUCT_BUNDLE_IDENTIFIER = xeric.com.chatmice;
 				PRODUCT_NAME = Chatmice;
