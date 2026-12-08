@@ -21,6 +21,65 @@ final class AgentImageTests: XCTestCase {
     }
 
     @MainActor
+    func testClaudeMessageStopWithDoneEmitsTextExactlyOnce() async throws {
+        let payload = ImageTestProvider.claude.finalReply.payload + "data: [DONE]\n\n"
+        try await assertClaudeCompletion(payload: payload, expectedText: "pong")
+    }
+
+    @MainActor
+    func testClaudeDoneWithoutMessageStopEmitsTextExactlyOnce() async throws {
+        let payload = "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"pong\"}}\n\ndata: [DONE]\n\n"
+        try await assertClaudeCompletion(payload: payload, expectedText: "pong")
+    }
+
+    @MainActor
+    func testClaudeDoneOnlyCompletesWithoutText() async throws {
+        try await assertClaudeCompletion(payload: "data: [DONE]\n\n", expectedText: "")
+    }
+
+    @MainActor
+    func testClaudeMessageStopIsTerminalBeforeTrailingData() async throws {
+        let payload = ImageTestProvider.claude.finalReply.payload
+            + "data: {not-json}\n\n"
+            + "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"duplicate\"}}\n\n"
+        try await assertClaudeCompletion(payload: payload, expectedText: "pong")
+    }
+
+    @MainActor
+    func testClaudeMalformedJSONBeforeCompletionThrows() async throws {
+        let fixture = try await AgentImageFixture(provider: .claude)
+        defer { fixture.close() }
+        fixture.capture.reply = { _, _ in
+            ImageTestReply(status: 200, contentType: "text/event-stream", payload:
+                "data: {not-json}\n\n" + ImageTestProvider.claude.finalReply.payload + "data: [DONE]\n\n")
+        }
+
+        do {
+            _ = try await fixture.send(content: "Check malformed stream handling.")
+            XCTFail("Malformed JSON before a terminal event must propagate to the caller")
+        } catch {
+            let error = error as NSError
+            XCTAssertEqual(error.domain, NSCocoaErrorDomain)
+            XCTAssertEqual(error.code, 3840)
+        }
+        XCTAssertEqual(fixture.capture.postRequests.count, 1)
+    }
+
+    @MainActor
+    private func assertClaudeCompletion(payload: String, expectedText: String) async throws {
+        let fixture = try await AgentImageFixture(provider: .claude)
+        defer { fixture.close() }
+        fixture.capture.reply = { _, _ in
+            ImageTestReply(status: 200, contentType: "text/event-stream", payload: payload)
+        }
+
+        let result = try await fixture.send(content: "Check stream completion.")
+        XCTAssertEqual(result, expectedText)
+        XCTAssertEqual(fixture.capture.postRequests.count, 1)
+        XCTAssertNotNil(fixture.capture.postRequests.first?.body["tools"], "Exercise the agent parser, not the base handler")
+    }
+
+    @MainActor
     func testGeminiIncludesUserImageBytesMIMEAndText() async throws {
         try await assertInitialImageRequest(provider: .gemini)
     }

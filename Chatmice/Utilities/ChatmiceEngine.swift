@@ -1980,11 +1980,14 @@ class ChatmiceEngine: APIService, AgentActivityReporting {
         for try await line in bytes.lines {
             guard line.hasPrefix("data:") else { continue }
             let payload = line.dropFirst(5).trimmingCharacters(in: .whitespaces)
+            if payload == "[DONE]" { break }
             guard let data = payload.data(using: .utf8) else { continue }
             tokenUsageTracker.record(data: data)
             guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                 let eventType = object["type"] as? String
             else { continue }
+
+            if eventType == "message_stop" { break }
 
             if eventType == "content_block_start",
                 let index = object["index"] as? Int,
